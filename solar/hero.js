@@ -74,7 +74,7 @@ function mountSolarHero(host) {
   const center = {}, deflected = {};
   const points = [];
   let width = 0, height = 0, pixelRatio = 0, rects = [], mask = '';
-  let visible = false, paused = false, active = false, settled = motion.matches;
+  let visible = false, paused = motion.matches, active = false, settled = motion.matches;
   let time = 0, previous = 0, frame = 0, scrollCooldown = 0;
   let pointer = null, gesture = null, dprQuery;
   let sampleCount = 0, sampleStart = 0;
@@ -233,13 +233,14 @@ function mountSolarHero(host) {
     if (motion.matches) settled = true;
     if (button) {
       const wasHidden = button.hidden;
-      button.hidden = motion.matches;
+      button.hidden = false;
       button.dataset.paused = String(paused);
       button.title = paused ? '播放动画' : '暂停动画';
       button.setAttribute('aria-label', button.title);
+      button.setAttribute('aria-pressed', String(paused));
       if (wasHidden !== button.hidden) resize();
     }
-    const shouldPlay = visible && !document.hidden && !motion.matches && !paused;
+    const shouldPlay = visible && !document.hidden && !paused;
     if (shouldPlay !== active) {
       active = shouldPlay;
       cancelAnimationFrame(frame);
@@ -248,7 +249,7 @@ function mountSolarHero(host) {
       clearPointer();
       if (active) frame = requestAnimationFrame(tick);
     }
-    if (motion.matches) draw();
+    if (!active) draw();
   }
 
   function localPointer(e) {
@@ -300,7 +301,13 @@ function mountSolarHero(host) {
     syncPlayback();
   });
   viewport.observe(host);
-  motion.addEventListener('change', syncPlayback, events);
+  motion.addEventListener('change', () => {
+    if (motion.matches) {
+      paused = true;
+      settled = true;
+    }
+    syncPlayback();
+  }, events);
   document.addEventListener('visibilitychange', syncPlayback, events);
   button?.addEventListener('click', () => {
     paused = !paused;

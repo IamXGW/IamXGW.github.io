@@ -104,7 +104,8 @@
   }
 
   .has-solar-hero:hover .solar-playback,
-  .has-solar-hero:focus-within .solar-playback {
+  .has-solar-hero:focus-within .solar-playback,
+  .solar-playback[data-paused="true"] {
     opacity: 1;
   }
 }

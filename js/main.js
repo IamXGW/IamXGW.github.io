@@ -1,4 +1,5 @@
 $(function () {
+  let isCodeCopying = false
   const blogNameWidth = $('#site-name').width()
   const menusWidth = $('#menus').width()
 
@@ -135,30 +136,48 @@ $(function () {
      * 代碼copy
      */
       if (isHighlightCopy) {
-        const copy = function (text, ctx) {
+        const showCopyNotice = function (ctx, message) {
+          const $btn = $(ctx)
+          const $notice = $btn.prev('.copy-notice')
+          const prevTimer = $btn.data('copyTimer')
+          if (prevTimer) clearTimeout(prevTimer)
+          $notice.stop(true, true).text(message).addClass('show')
+          const timer = setTimeout(function () {
+            $notice.removeClass('show')
+          }, 1800)
+          $btn.data('copyTimer', timer)
+        }
+
+        const fallbackCopy = function (codeNode, ctx) {
           if (document.queryCommandSupported && document.queryCommandSupported('copy')) {
-            document.execCommand('copy')
-            if (GLOBAL_CONFIG.Snackbar !== undefined) {
-              btf.snackbarShow(GLOBAL_CONFIG.copy.success)
-            } else {
-              $(ctx).prev('.copy-notice')
-                .text(GLOBAL_CONFIG.copy.success)
-                .animate({
-                  opacity: 1
-                }, 450, function () {
-                  setTimeout(function () {
-                    $(ctx).prev('.copy-notice').animate({
-                      opacity: 0
-                    }, 650)
-                  }, 400)
-                })
+            const selection = window.getSelection()
+            const range = document.createRange()
+            range.selectNodeContents(codeNode)
+            selection.removeAllRanges()
+            selection.addRange(range)
+            isCodeCopying = true
+            let ok = false
+            try {
+              ok = document.execCommand('copy')
+            } finally {
+              isCodeCopying = false
+              selection.removeAllRanges()
             }
+            showCopyNotice(ctx, ok ? GLOBAL_CONFIG.copy.success : GLOBAL_CONFIG.copy.error)
           } else {
-            if (GLOBAL_CONFIG.Snackbar !== undefined) {
-              btf.snackbarShow(GLOBAL_CONFIG.copy.noSupport)
-            } else {
-              $(ctx).prev('.copy-notice').text(GLOBAL_CONFIG.copy.noSupport)
-            }
+            showCopyNotice(ctx, GLOBAL_CONFIG.copy.noSupport)
+          }
+        }
+
+        const copy = function (text, codeNode, ctx) {
+          if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(function () {
+              showCopyNotice(ctx, GLOBAL_CONFIG.copy.success)
+            }).catch(function () {
+              fallbackCopy(codeNode, ctx)
+            })
+          } else {
+            fallbackCopy(codeNode, ctx)
           }
         }
 
@@ -166,15 +185,11 @@ $(function () {
         $('.highlight-tools >.copy-button').on('click', function () {
           const $buttonParent = $(this).parents('figure.highlight')
           $buttonParent.addClass('copy-true')
-          const selection = window.getSelection()
-          const range = document.createRange()
-          if (isPrismjs) range.selectNodeContents($buttonParent.find('> pre code')[0])
-          else range.selectNodeContents($buttonParent.find('table .code pre')[0])
-          selection.removeAllRanges()
-          selection.addRange(range)
-          const text = selection.toString()
-          copy(text, this)
-          selection.removeAllRanges()
+          const codeNode = isPrismjs
+            ? $buttonParent.find('> pre code')[0]
+            : $buttonParent.find('table .code pre')[0]
+          const text = codeNode ? codeNode.innerText : ''
+          copy(text, codeNode, this)
           $buttonParent.removeClass('copy-true')
         })
       }
@@ -243,10 +258,14 @@ $(function () {
         buttons: ['slideShow', 'fullScreen', 'thumbs', 'close'],
         hash: false
       })
-    } else {
-      const zoom = mediumZoom(document.querySelectorAll('#article-container :not(a)>img'))
-      zoom.on('open', function (event) {
-        const photoBg = $(document.documentElement).attr('data-theme') === 'dark' ? '#121212' : '#fff'
+    } else if (typeof mediumZoom === 'function') {
+      const zoom = mediumZoom(document.querySelectorAll('#article-container :not(a)>img'), {
+        margin: 24
+      })
+      zoom.on('open', function () {
+        const photoBg = document.documentElement.getAttribute('data-theme') === 'dark'
+          ? 'rgba(11, 14, 19, 0.94)'
+          : 'rgba(250, 249, 246, 0.96)'
         zoom.update({
           background: photoBg
         })
@@ -282,14 +301,12 @@ $(function () {
           }
         }
         $nav.addClass('fixed')
-        if ($rightside.css('opacity') === '0') {
-          $rightside.css({ opacity: '1', transform: 'translateX(-38px)' })
-        }
+        $rightside.addClass('rightside-show')
       } else {
         if (currentTop === 0) {
           $nav.removeClass('fixed').removeClass('visible')
         }
-        $rightside.css({ opacity: '', transform: '' })
+        $rightside.removeClass('rightside-show')
       }
     }, 200))
 
@@ -456,7 +473,7 @@ $(function () {
 
   // Switch Between Light And Dark Mode
   if ($('#darkmode').length) {
-    const switchReadMode = function () {
+    const applyThemeToggle = function () {
       const nowMode = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
       if (nowMode === 'light') {
         activateDarkMode()
@@ -467,14 +484,21 @@ $(function () {
         saveToLocal.set('theme', 'light', 2)
         GLOBAL_CONFIG.Snackbar !== undefined && btf.snackbarShow(GLOBAL_CONFIG.Snackbar.night_to_day)
       }
-    }
-
-    $rightsideEle.on('click', '#darkmode', () => {
-      switchReadMode()
       typeof utterancesTheme === 'function' && utterancesTheme()
       typeof FB === 'object' && window.loadFBComment()
       window.DISQUS && $('#disqus_thread').children().length && setTimeout(() => window.disqusReset(), 200)
-    })
+    }
+
+    const switchThemeMode = function () {
+      const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (typeof document.startViewTransition === 'function' && !prefersReduced) {
+        document.startViewTransition(applyThemeToggle)
+      } else {
+        applyThemeToggle()
+      }
+    }
+
+    $rightsideEle.on('click', '#darkmode', switchThemeMode)
   }
 
   // rightside 點擊設置 按鈕 展開
@@ -519,6 +543,7 @@ $(function () {
   const addCopyright = () => {
     const copyright = GLOBAL_CONFIG.copyright
     document.body.oncopy = (e) => {
+      if (isCodeCopying) return
       e.preventDefault()
       let textFont; const copyFont = window.getSelection(0).toString()
       if (copyFont.length > copyright.limitCount) {
